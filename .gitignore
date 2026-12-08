@@ -1,0 +1,11 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+.dev.vars.*
+*.local
+*.tsbuildinfo
+service-account*.json
+.DS_Store
+!.dev.vars.example
+screenshots-review/

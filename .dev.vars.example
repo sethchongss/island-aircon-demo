@@ -1,0 +1,7 @@
+# Copy to .dev.vars to try Google mode locally. Never commit .dev.vars.
+# Leave both lines out (or delete .dev.vars) to stay in demo mode.
+GOOGLE_SHEET_ID=your-google-sheet-id
+# The whole service-account key file on one line, wrapped in single quotes:
+GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account","client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"}'
+# Optional, defaults to Asia/Singapore
+# TIME_ZONE=Asia/Singapore
