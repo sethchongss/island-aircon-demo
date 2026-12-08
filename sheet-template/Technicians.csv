@@ -1,0 +1,5 @@
+technician_id,name,phone,calendar_id,colour,leave_dates
+T1,Raju,+65 9123 4501,,#DCE7FB,
+T2,Hafiz,+65 9123 4502,,#E9E1F7,
+T3,Daniel,+65 9123 4503,,#FBE8D6,"2026-12-18, 2026-12-19"
+T4,Wei Jie,+65 9123 4504,,#DDF0DA,2026-12-08

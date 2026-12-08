@@ -1,0 +1,118 @@
+# Island Aircon: jobs and team demo
+
+A job and team management web app for a Singapore aircon servicing firm, built as a demo a prospect can open and click around in. It runs on Cloudflare Workers (static assets plus a small API), with the code kept here.
+
+- **Demo mode** (the default) needs no setup at all. It loads sample data for the made-up firm "Island Aircon", keeps every change in the visitor's own browser (localStorage), and has a **Reset demo data** button. "Today" opens on Tue 8 Dec 2026 so the seeded day looks full; the date picker in the top bar changes it.
+- **Google mode** switches on when the Google secrets are set. Google Sheets becomes the system of record (Clients, Jobs and Technicians tabs) and each technician has their own Google Calendar.
+
+## Screens
+
+| Screen | What it does |
+| --- | --- |
+| Today | Who is free, busy or on leave today (Calendar free/busy in Google mode), today's jobs, jobs today, invoices outstanding, renewals due in 60 days, recent changes |
+| Schedule | Day and week views, one column per technician, 8:00 to 19:00. Drag a job to change its time, day or technician; drag its bottom edge to change its length. Unbooked jobs sit in a tray and can be dragged in. Every change updates the job row and the calendar event |
+| Job tracker | Sortable, filterable table: Date, Customer, Address, Unit, Technician, Last service, Price, Status, Next visit. Sticky header, tabular numbers, status dropdown. Click a row for the slide-out drawer with inline editing; each job also has a full page with a side rail |
+| Clients | Search, add client (name, phone, address, units, contract and renewal date), add job. Drawer plus full page |
+| Invoices | Waiting for payment, to invoice, paid. Draft an invoice (goes to Approvals) and mark it paid by hand |
+| Approvals | Drafts (customer replies, service reports, invoices) labelled "Draft, waiting for your OK", with Approve and Edit |
+| My jobs today | Phone-friendly list for a technician: directions, call, notes, photo upload, mark done (which drafts a service report for the office) |
+
+## Run it locally
+
+```bash
+npm install
+npm run dev            # Vite dev server with the Worker, http://localhost:5173
+# or, closer to production:
+npm run build
+npx vite preview       # runs the built Worker and assets in workerd, http://localhost:4173
+```
+
+Checks and screenshots (needs Chrome or Chromium; Playwright is a dev dependency):
+
+```bash
+npm run build && npx vite preview --port 4173 &
+npm run screenshots    # runs 16 checks and saves PNGs to screenshots-review/
+```
+
+`npm run typecheck` runs TypeScript for both the app and the Worker.
+
+## How it fits together
+
+```
+src/                    React app (Vite, React 19, Tailwind 4, dnd-kit, React Router)
+  data/types.ts         Client, Job, Technician, Approval types; service price list
+  data/seed.ts          Island Aircon sample data
+  data/adapter.ts       DataAdapter interface the UI talks to
+  data/demoAdapter.ts   Demo: localStorage
+  data/googleAdapter.ts Google: calls the Worker API below
+  data/store.tsx        App state, rules (e.g. Done sets next visit), activity log, toasts
+worker/
+  index.ts              Hono API: /api/config, /api/data, /api/clients, /api/jobs, /api/availability
+  google.ts             Google Sheets and Calendar over REST, service-account JWT signed with Web Crypto
+sheet-template/         The sample data as CSV, one file per Sheet tab
+scripts/                Screenshot and check script; CSV export of the seed data
+wrangler.jsonc          Worker config: assets with SPA fallback, /api/* goes to the Worker first
+```
+
+The app asks `/api/config` on start. If the Worker has no Google secrets it answers `demo`, and everything stays in the browser. The `googleapis` Node library does not run on Workers, so `worker/google.ts` signs the service-account JWT itself with Web Crypto and calls the REST endpoints with `fetch`.
+
+**One job ID everywhere.** Each job has one ID (e.g. `IA-1018`). It is the first column of its row in the Jobs tab, and it is stored on the job's calendar event as a private extended property (`jobId=IA-1018`). The Worker finds the event with `privateExtendedProperty=jobId=IA-1018`, so moving a job to another technician moves the event to that technician's calendar, and changing the time patches it.
+
+Kept in the browser in both modes: approval drafts, the recent changes list, technician photos and the chosen date. Moving these to the Sheet or Drive is a later step.
+
+## Switching on Google mode
+
+You need a Google account (ideally the firm's Google Workspace), a Google Sheet and one calendar per technician.
+
+1. **Google Cloud project.** Go to <https://console.cloud.google.com/>, create a project (e.g. `island-aircon`).
+2. **Turn on the APIs.** In *APIs and services > Library*, enable **Google Sheets API** and **Google Calendar API**.
+3. **Service account.** In *IAM and admin > Service accounts*, create one (e.g. `jobs-app`). No roles are needed. Open it, go to *Keys > Add key > Create new key > JSON*, and download the key file. Keep it safe and never commit it (`service-account*.json` is in `.gitignore`).
+4. **The Sheet.** Create a Google Sheet with three tabs named exactly `Clients`, `Jobs` and `Technicians`, with these headers in row 1:
+   - Clients: `client_id, name, phone, address, units, contract, renewal_date, created_at, notes`
+   - Jobs: `job_id, client_id, date, start, duration_mins, technician_id, service, price, status, last_service, next_visit, notes, invoice_no, invoice_sent_at, paid_at, calendar_event_id`
+   - Technicians: `technician_id, name, phone, calendar_id, colour, leave_dates`
+
+   To start with the sample data, import the CSVs in `sheet-template/` (*File > Import > Upload*, "Replace current sheet" on each tab) and **untick "Convert text to numbers, dates, and formulas"** so phone numbers and dates stay as typed. Dates are stored as `YYYY-MM-DD` and times as `HH:MM`; the Worker also accepts day-first dates like `8/12/2026`.
+5. **Share the Sheet** with the service account's email (`...@....iam.gserviceaccount.com`) as **Editor**. The Sheet ID is the long part of its URL between `/d/` and `/edit`.
+6. **Calendars.** Create one Google Calendar per technician (or use each technician's own). In each calendar's *Settings and sharing > Share with specific people*, add the service account email with **Make changes to events**. Copy each *Calendar ID* (under *Integrate calendar*) into the `calendar_id` column of the Technicians tab. Leave is read from all-day events titled e.g. "Leave" or "MC", or from the `leave_dates` column.
+7. **Secrets on the Worker** (each command prompts for the value, so it never lands in your shell history):
+
+   ```bash
+   npx wrangler secret put GOOGLE_SHEET_ID
+   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON   # paste the whole JSON key file
+   # optional: npx wrangler secret put TIME_ZONE          # defaults to Asia/Singapore
+   ```
+
+   Instead of the JSON, you can set `GOOGLE_CLIENT_EMAIL` and `GOOGLE_PRIVATE_KEY`. For local testing, copy `.dev.vars.example` to `.dev.vars` (ignored by git) and run `npm run build && npx vite preview`.
+
+8. Reload the app. The sidebar shows "Live: Google Sheets and Calendar" instead of "Demo data".
+
+**Protect it before real data goes in.** In Google mode, anyone with the link can read and change the Sheet through the app. Put the Worker behind **Cloudflare Access** (Zero Trust > Access > Applications > add the Worker's hostname, allow the owner's and staff emails) before switching Google mode on for a real firm.
+
+**Good to know.** Changes made straight in the Sheet or Calendar show in the app on the next reload. If two people change the same job at once, the later save wins. A Workers Paid plan is not needed for a demo, but check Cloudflare's current plan limits before using it for a paying client.
+
+## Deploy to Cloudflare
+
+Needs a Cloudflare account. Either log in once with `npx wrangler login` (opens a browser), or set an API token with the **Edit Cloudflare Workers** template:
+
+```bash
+export CLOUDFLARE_API_TOKEN=...       # or: npx wrangler login
+export CLOUDFLARE_ACCOUNT_ID=...      # only if the token covers more than one account
+npm ci
+npm run deploy                        # = npm run build && wrangler deploy
+```
+
+This creates (or updates) a Worker called `island-aircon-demo` and prints its URL, e.g. `https://island-aircon-demo.<your-subdomain>.workers.dev`. Check what will be uploaded first with `npm run build && npx wrangler deploy --dry-run`.
+
+## GitHub
+
+The code is meant for a private repo, `sethchongss/island-aircon-demo`:
+
+```bash
+gh repo create sethchongss/island-aircon-demo --private --source=. --remote=origin --push
+# or, if the empty repo already exists:
+git remote add origin git@github.com:sethchongss/island-aircon-demo.git
+git push -u origin main
+```
+
+Optional: in the Cloudflare dashboard, *Workers and Pages > island-aircon-demo > Settings > Builds*, connect the GitHub repo so every push to `main` deploys (build command `npm run build`, deploy command `npx wrangler deploy`).
