@@ -20,6 +20,18 @@ import { useDrawers } from "../lib/nav";
 import { Button, PageHeader } from "../components/ui";
 import { useAddJob } from "../components/Forms";
 
+function useIsPhone() {
+  const q = "(max-width: 639px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
 const HOUR_PX = 56;
@@ -40,7 +52,7 @@ function snapStart(offsetPx: number, duration: number) {
   return Math.min(Math.max(DAY_START + snapped, DAY_START), DAY_END - Math.min(duration, DAY_END - DAY_START));
 }
 
-function JobCardBody({ job, compact, duration }: { job: Job; compact: boolean; duration: number }) {
+function JobCardBody({ job, compact, duration, phone = false }: { job: Job; compact: boolean; duration: number; phone?: boolean }) {
   const s = useStore();
   const c = s.client(job.clientId);
   const t = s.tech(job.techId);
@@ -56,8 +68,17 @@ function JobCardBody({ job, compact, duration }: { job: Job; compact: boolean; d
     );
   return (
     <div className="min-w-0 leading-snug">
-      <div className="truncate text-[13px] font-semibold">
-        {job.service.includes("chemical") ? "Chemical wash" : "Servicing"}, {c?.name}
+      <div className="text-[13px] font-semibold">
+        {phone ? (
+          <>
+            <div className="truncate">{job.service.includes("chemical") ? "Chemical wash" : "Servicing"}</div>
+            <div className="truncate">{c?.name}</div>
+          </>
+        ) : (
+          <span className="block truncate">
+            {job.service.includes("chemical") ? "Chemical wash" : "Servicing"}, {c?.name}
+          </span>
+        )}
       </div>
       {!short && <div className="truncate text-xs opacity-80">{c?.address.split(", Singapore")[0]}</div>}
       {!short && (
@@ -73,6 +94,7 @@ function GridJob({ job, compact, colour, dimmed }: { job: Job; compact: boolean;
   const s = useStore();
   const { openJob } = useDrawers();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: job.id, data: { job } });
+  const phone = useIsPhone();
   const [resizeDur, setResizeDur] = useState<number | null>(null);
   const duration = resizeDur ?? job.durationMins;
   const top = (toMins(job.start!) - DAY_START) * PX_PER_MIN;
@@ -117,7 +139,7 @@ function GridJob({ job, compact, colour, dimmed }: { job: Job; compact: boolean;
       className={`group absolute right-0.5 left-0.5 cursor-grab touch-manipulation overflow-hidden rounded-md border border-black/5 text-stone-900 shadow-xs select-none hover:shadow-md active:cursor-grabbing ${compact ? "px-1 py-0.5" : "px-2 py-1.5"} ${isDragging ? "opacity-30" : ""} ${dimmed ? "opacity-60" : ""}`}
       style={{ top, height, background: colour }}
     >
-      <JobCardBody job={job} compact={compact} duration={duration} />
+      <JobCardBody job={job} compact={compact} duration={duration} phone={phone} />
       {job.status !== "Booked" && !compact && (
         <span className="absolute top-1.5 right-1.5 rounded bg-white/70 px-1 text-[10px] font-medium text-stone-600">{job.status}</span>
       )}
@@ -232,7 +254,7 @@ export function SchedulePage() {
   }, [view, s.today]);
   const techs = s.snap.technicians;
   const compact = view === "week";
-  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
+  const narrow = useIsPhone();
   const laneMin = compact ? 46 : narrow ? 128 : 150;
 
   const sensors = useSensors(
@@ -409,7 +431,7 @@ export function SchedulePage() {
               className="cursor-grabbing rounded-md border border-black/10 px-2 py-1.5 text-stone-900 shadow-xl ring-2 ring-accent"
               style={{ height: activeJob.durationMins * PX_PER_MIN - 2, background: s.tech(activeJob.techId)?.colour ?? "#fff" }}
             >
-              <JobCardBody job={{ ...activeJob, start: activeJob.start ?? "08:00" }} compact={compact} duration={activeJob.durationMins} />
+              <JobCardBody job={{ ...activeJob, start: activeJob.start ?? "08:00" }} compact={compact} duration={activeJob.durationMins} phone={narrow} />
             </div>
           ) : null}
         </DragOverlay>

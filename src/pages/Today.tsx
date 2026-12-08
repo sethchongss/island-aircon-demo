@@ -23,6 +23,8 @@ function segmentsFor(a: DayAvailability, blocks: JobBlock[]): Segment[] {
 const STATUS_UI: Record<TeamStatus, { pill: string; bar: string; card: string }> = {
   "free-all-day": { pill: "bg-emerald-600 text-white", bar: "bg-emerald-600", card: "border-emerald-200" },
   "free-morning": { pill: "bg-emerald-100 text-emerald-900 ring-1 ring-inset ring-emerald-300", bar: "bg-emerald-500", card: "border-emerald-200" },
+  "mostly-free": { pill: "bg-emerald-600 text-white", bar: "bg-emerald-600", card: "border-emerald-200" },
+  "free-afternoon": { pill: "bg-emerald-100 text-emerald-900 ring-1 ring-inset ring-emerald-300", bar: "bg-emerald-500", card: "border-emerald-200" },
   "has-free-time": { pill: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200", bar: "bg-emerald-400", card: "border-line" },
   "fully-booked": { pill: "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300", bar: "bg-amber-400", card: "border-line" },
   "on-leave": { pill: "bg-stone-200 text-stone-600", bar: "bg-stone-300", card: "border-line bg-stone-50/60" },

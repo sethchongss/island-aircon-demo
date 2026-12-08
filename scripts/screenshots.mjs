@@ -33,6 +33,11 @@ await go("/");
 check("Today shows Tue 8 Dec 2026", (await page.textContent("main")).includes("Tue 8 Dec 2026"));
 check("Wei Jie on leave today", (await page.textContent("main")).includes("On leave"));
 await shot("01-today-desktop");
+const freshLabels = await page.locator("article[aria-label]").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+const wantLabels = { Raju: "Has free time", Hafiz: "Mostly free", Daniel: "Mostly free", "Wei Jie": "On leave" };
+const labelMiss = Object.entries(wantLabels).filter(([n, l]) => !freshLabels.includes(`${n}: ${l}`)).map(([n]) => n);
+check("Today status labels match the free gaps", labelMiss.length === 0, freshLabels.join(" | "));
+
 
 // Schedule: day view, drag Mrs Lim from Raju 10:00 to Hafiz around 12:00
 await go("/schedule");

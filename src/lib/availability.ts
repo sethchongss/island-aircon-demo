@@ -49,28 +49,44 @@ export function busyBlocks(a: DayAvailability, jobs: Job[], date: string): JobBl
     .sort((x, y) => x.start - y.start);
 }
 
-export type TeamStatus = "free-all-day" | "free-morning" | "has-free-time" | "fully-booked" | "on-leave";
+export type TeamStatus = "free-all-day" | "mostly-free" | "free-morning" | "free-afternoon" | "has-free-time" | "fully-booked" | "on-leave";
 
+const NOON = 13 * 60;
+
+function overlap(blocks: Block[], from: number, to: number) {
+  return blocks.reduce((m, b) => m + Math.max(0, Math.min(b.end, to) - Math.max(b.start, from)), 0);
+}
+
+/**
+ * Label based on how much of the working day (8:00 to 19:00, 11 h) is free and where the gaps fall.
+ * Morning is 8:00 to 13:00, afternoon 13:00 to 19:00. Only gaps of an hour or more count.
+ */
 export function statusOf(a: DayAvailability, blocks: JobBlock[]): TeamStatus {
   if (a.onLeave) return "on-leave";
   const free = freeWindows(a);
   if (free.length === 0) return "fully-booked";
   if (blocks.length === 0) return "free-all-day";
-  // Free to start a job straight away: nothing booked in the first working hour.
-  if (free[0].start === DAY_START && free[0].end - free[0].start >= 60) return "free-morning";
+  const total = overlap(free, DAY_START, DAY_END);
+  if (total >= 0.5 * (DAY_END - DAY_START)) return "mostly-free"; // half the day (5 h 30 min) or more free
+  const morning = overlap(free, DAY_START, NOON);
+  const afternoon = overlap(free, NOON, DAY_END);
+  if (morning === 0 && afternoon > 0) return "free-afternoon";
+  if (afternoon === 0 && morning > 0) return "free-morning";
   return "has-free-time";
 }
 
 export const STATUS_TEXT: Record<TeamStatus, string> = {
   "free-all-day": "Free all day",
+  "mostly-free": "Mostly free",
   "free-morning": "Free in the morning",
+  "free-afternoon": "Free this afternoon",
   "has-free-time": "Has free time",
   "fully-booked": "Fully booked",
   "on-leave": "On leave",
 };
 
 export function isFree(s: TeamStatus) {
-  return s === "free-all-day" || s === "free-morning" || s === "has-free-time";
+  return s !== "fully-booked" && s !== "on-leave";
 }
 
 /** Start times on the half hour inside a free window, where a job of length durationMins fits. */
