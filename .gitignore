@@ -9,3 +9,4 @@ service-account*.json
 .DS_Store
 !.dev.vars.example
 screenshots-review/
+design-refs/

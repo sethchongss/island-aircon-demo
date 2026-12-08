@@ -102,7 +102,9 @@ await page.getByRole("dialog").getByRole("button", { name: "Add client" }).click
 await page.waitForSelector('[role="dialog"][aria-label="Add job"]');
 const jobDlg = page.getByRole("dialog", { name: "Add job" });
 await jobDlg.getByLabel("Start").selectOption("14:00");
-await jobDlg.getByLabel("Technician").selectOption({ label: "Daniel (free)" });
+const danielRow = jobDlg.getByRole("radio", { name: /^Daniel/ });
+check("'Choose who goes' says whether Daniel is free at 14:00", (await danielRow.textContent()).includes("Free at 14:00"), (await danielRow.textContent()).trim());
+await danielRow.click();
 await shot("11-add-job-form");
 await jobDlg.getByRole("button", { name: "Add job" }).click();
 await page.waitForTimeout(300);
@@ -190,6 +192,35 @@ for (const p of ["/", "/jobs", "/clients", "/invoices", "/approvals", "/my-jobs"
   if (await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) phoneOverflow += p + " ";
 }
 check("No page-level sideways scroll at 390px", !phoneOverflow, phoneOverflow);
+
+// Schedule: Book a waiting job from the tray
+await go("/schedule");
+await page.locator('button[aria-label^="Book Mdm Kwek"]').click();
+await page.waitForSelector('[role="dialog"]');
+const bookDlg = page.getByRole("dialog", { name: "Book Mdm Kwek" });
+await bookDlg.getByLabel("Start").selectOption("16:30");
+await bookDlg.getByRole("radio", { name: /^Daniel/ }).click();
+await bookDlg.getByRole("button", { name: "Book job" }).click();
+await page.waitForTimeout(300);
+const kwek = await page.evaluate(() => JSON.parse(localStorage.getItem("island-aircon-demo:data:v1")).jobs.find((j) => j.id === "IA-1036"));
+const kwekCount = await page.evaluate(() => JSON.parse(localStorage.getItem("island-aircon-demo:data:v1")).jobs.filter((j) => j.clientId === "C036").length);
+check("Booking a waiting job updates that job (no duplicate)", kwek.start === "16:30" && kwek.techId === "T3" && kwek.status === "Booked" && kwekCount === 1, JSON.stringify({ start: kwek.start, tech: kwek.techId, status: kwek.status, jobs: kwekCount }));
+
+// Today: the team cards, and booking from a free row
+await go("/");
+const cards = await page.locator('article[aria-label]').allTextContents();
+const labels = await page.locator('article[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+check("Today has one card per technician with a plain status", labels.length === 4 && labels.some((l) => l.includes("On leave")) && labels.filter((l) => /free/i.test(l)).length === 3, labels.join(" | "));
+check("Today says in one sentence who has free time", (await page.textContent("main")).includes("3 technicians have free time today: Raju, Hafiz and Daniel"));
+void cards;
+const hafizFree = page.locator('article[aria-label^="Hafiz"] li button', { hasText: "Free" }).first();
+await hafizFree.click();
+await page.waitForSelector('[role="dialog"][aria-label="Add job"]');
+const addDlg = page.getByRole("dialog", { name: "Add job" });
+const preStart = await addDlg.getByLabel("Start").inputValue();
+const hafizPicked = await addDlg.getByRole("radio", { name: /^Hafiz/ }).getAttribute("aria-checked");
+check("Clicking a free row opens Add job with that time and technician", preStart === "08:00" && hafizPicked === "true", `start=${preStart}, Hafiz selected=${hafizPicked}`);
+await page.keyboard.press("Escape");
 
 check("No console or page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();

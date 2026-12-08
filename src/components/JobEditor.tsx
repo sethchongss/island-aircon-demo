@@ -5,6 +5,7 @@ import { SERVICES, serviceFor, type Job } from "../data/types";
 import { endTime, fmtDate, fmtDay, money } from "../lib/dates";
 import { DURATION_OPTIONS, TIME_OPTIONS, fmtDuration, useDrawers } from "../lib/nav";
 import { Button, Field, StatusSelect } from "./ui";
+import { TechnicianPicker } from "./TechnicianPicker";
 
 export function JobTitle({ job }: { job: Job }) {
   const { client } = useStore();
@@ -22,7 +23,6 @@ export function JobEditor({ job, compact = false }: { job: Job; compact?: boolea
   const { openClient } = useDrawers();
   const c = s.client(job.clientId);
   const up = (patch: Partial<Job>) => s.updateJob(job.id, patch);
-  const leave = job.date ? s.snap.technicians.filter((t) => t.leave.includes(job.date!)).map((t) => t.id) : [];
 
   return (
     <div className="space-y-5">
@@ -78,17 +78,6 @@ export function JobEditor({ job, compact = false }: { job: Job; compact?: boolea
             ))}
           </select>
         </Field>
-        <Field label="Technician">
-          <select className="input" value={job.techId ?? ""} onChange={(e) => up({ techId: e.target.value || undefined })}>
-            <option value="">Not assigned</option>
-            {s.snap.technicians.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-                {leave.includes(t.id) ? " (on leave)" : ""}
-              </option>
-            ))}
-          </select>
-        </Field>
         <Field label="Unit and service">
           <select
             className="input"
@@ -121,6 +110,18 @@ export function JobEditor({ job, compact = false }: { job: Job; compact?: boolea
           <input type="date" className="input num" value={job.nextVisit ?? ""} onChange={(e) => up({ nextVisit: e.target.value || undefined })} />
         </Field>
       </div>
+
+      <fieldset>
+        <legend className="label">Technician: who goes</legend>
+        <TechnicianPicker
+          date={job.date}
+          start={job.start}
+          durationMins={job.durationMins}
+          value={job.techId}
+          onChange={(id) => up({ techId: id })}
+          excludeJobId={job.id}
+        />
+      </fieldset>
 
       <Field label="Notes">
         <textarea

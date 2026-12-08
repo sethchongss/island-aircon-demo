@@ -1,12 +1,15 @@
 import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 import { useStore } from "../data/store";
 import { SERVICES, serviceFor, type Job } from "../data/types";
-import { toMins } from "../lib/dates";
 import { DURATION_OPTIONS, TIME_OPTIONS, fmtDuration, useDrawers } from "../lib/nav";
 import { UNIT_OPTIONS } from "./ClientEditor";
+import { TechnicianPicker } from "./TechnicianPicker";
 import { Button, Field, Modal } from "./ui";
 
-type JobPrefill = Partial<Pick<Job, "clientId" | "date" | "start" | "techId">>;
+type JobPrefill = Partial<Pick<Job, "clientId" | "date" | "start" | "techId">> & {
+  /** Book an existing job that is waiting (e.g. from the Schedule tray) instead of creating a new one. */
+  jobId?: string;
+};
 interface FormsCtx {
   addClient(): void;
   addJob(prefill?: JobPrefill): void;
@@ -122,33 +125,34 @@ function AddClientForm({ onClose, onAddJob }: { onClose: () => void; onAddJob: (
 function AddJobForm({ prefill, onClose }: { prefill: JobPrefill; onClose: () => void }) {
   const s = useStore();
   const { openJob } = useDrawers();
+  const existing = prefill.jobId ? s.job(prefill.jobId) : undefined;
   const clients = [...s.snap.clients].sort((a, b) => a.name.localeCompare(b.name));
-  const [clientId, setClientId] = useState(prefill.clientId ?? "");
-  const initialService = SERVICES.find((x) => x.label === s.client(prefill.clientId)?.units)?.label ?? "2 x split";
+  const [clientId, setClientId] = useState(existing?.clientId ?? prefill.clientId ?? "");
+  const initialService =
+    existing?.service ?? SERVICES.find((x) => x.label === s.client(prefill.clientId)?.units)?.label ?? "2 x split";
   const [service, setService] = useState(initialService);
-  const [price, setPrice] = useState(serviceFor(initialService)!.price);
-  const [duration, setDuration] = useState(serviceFor(initialService)!.durationMins);
-  const [date, setDate] = useState(prefill.date ?? s.today);
-  const [start, setStart] = useState(prefill.start ?? "");
-  const [techId, setTechId] = useState(prefill.techId ?? "");
-  const [notes, setNotes] = useState("");
+  const [price, setPrice] = useState(existing?.price ?? serviceFor(initialService)!.price);
+  const [duration, setDuration] = useState(existing?.durationMins ?? serviceFor(initialService)!.durationMins);
+  const [date, setDate] = useState(existing?.date ?? prefill.date ?? s.today);
+  const [start, setStart] = useState(existing?.start ?? prefill.start ?? "");
+  const [techId, setTechId] = useState(existing?.techId ?? prefill.techId ?? "");
+  const [notes, setNotes] = useState(existing?.notes ?? "");
   const [err, setErr] = useState("");
-
-  const clash = (tid: string) => {
-    const t = s.tech(tid);
-    if (!t || !date) return "";
-    if (t.leave.includes(date)) return " (on leave)";
-    if (!start) return "";
-    const a = toMins(start);
-    const b = a + duration;
-    const busy = s.snap.jobs.some((j) => j.techId === tid && j.date === date && j.start && toMins(j.start) < b && toMins(j.start) + j.durationMins > a);
-    return busy ? " (busy then)" : " (free)";
-  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!clientId) {
       setErr("Please choose a client.");
+      return;
+    }
+    if (existing) {
+      if (!start || !techId) {
+        setErr("Choose a start time and who goes.");
+        return;
+      }
+      s.updateJob(existing.id, { date, start, techId, service, price, durationMins: duration, notes: notes || undefined });
+      onClose();
+      openJob(existing.id);
       return;
     }
     const scheduled = Boolean(date && start && techId);
@@ -169,10 +173,10 @@ function AddJobForm({ prefill, onClose }: { prefill: JobPrefill; onClose: () => 
   };
 
   return (
-    <Modal open onClose={onClose} title="Add job">
+    <Modal open onClose={onClose} title={existing ? `Book ${s.client(existing.clientId)?.name ?? "job"}` : "Add job"}>
       <form onSubmit={submit} className="space-y-3" noValidate>
         <Field label="Client">
-          <select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} autoFocus={!prefill.clientId}>
+          <select className="input" value={clientId} disabled={!!existing} onChange={(e) => setClientId(e.target.value)} autoFocus={!prefill.clientId}>
             <option value="">Choose a client</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
@@ -181,7 +185,7 @@ function AddJobForm({ prefill, onClose }: { prefill: JobPrefill; onClose: () => 
             ))}
           </select>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Field label="Unit and service">
             <select
               className="input"
@@ -212,17 +216,6 @@ function AddJobForm({ prefill, onClose }: { prefill: JobPrefill; onClose: () => 
               ))}
             </select>
           </Field>
-          <Field label="Technician">
-            <select className="input" value={techId} onChange={(e) => setTechId(e.target.value)}>
-              <option value="">Assign later</option>
-              {s.snap.technicians.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {clash(t.id)}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field label="Length">
             <select className="input num" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
               {[...new Set([...DURATION_OPTIONS, duration])].sort((a, b) => a - b).map((d) => (
@@ -233,6 +226,18 @@ function AddJobForm({ prefill, onClose }: { prefill: JobPrefill; onClose: () => 
             </select>
           </Field>
         </div>
+        <fieldset>
+          <legend className="label">Choose who goes</legend>
+          <TechnicianPicker
+            date={date}
+            start={start}
+            durationMins={duration}
+            value={techId || undefined}
+            onChange={(id) => setTechId(id ?? "")}
+            excludeJobId={existing?.id}
+            allowNone={!existing}
+          />
+        </fieldset>
         <Field label="Notes">
           <textarea className="input min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What the customer said, access, parking" />
         </Field>
@@ -245,7 +250,7 @@ function AddJobForm({ prefill, onClose }: { prefill: JobPrefill; onClose: () => 
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary">
-            Add job
+            {existing ? "Book job" : "Add job"}
           </Button>
         </div>
       </form>

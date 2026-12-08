@@ -18,6 +18,7 @@ import type { Job } from "../data/types";
 import { addDays, dayName, endTime, fmtDate, fmtDay, fromMins, parseISO, startOfWeek, toMins } from "../lib/dates";
 import { useDrawers } from "../lib/nav";
 import { Button, PageHeader } from "../components/ui";
+import { useAddJob } from "../components/Forms";
 
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
@@ -180,6 +181,7 @@ function Lane({
 
 function TrayJob({ job }: { job: Job }) {
   const s = useStore();
+  const addJob = useAddJob();
   const { openJob } = useDrawers();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: job.id, data: { job } });
   const c = s.client(job.clientId);
@@ -190,12 +192,27 @@ function TrayJob({ job }: { job: Job }) {
       {...attributes}
       role="button"
       onClick={() => openJob(job.id)}
-      className={`w-52 shrink-0 cursor-grab rounded-md border border-dashed border-stone-300 bg-white px-2.5 py-2 text-sm shadow-xs select-none hover:border-accent ${isDragging ? "opacity-30" : ""}`}
+      className={`w-60 shrink-0 cursor-grab rounded-md border border-dashed border-stone-300 bg-white px-2.5 py-2 text-sm shadow-xs select-none hover:border-accent ${isDragging ? "opacity-30" : ""}`}
       style={{ height: job.durationMins * PX_PER_MIN - 2, maxHeight: 64 }}
     >
-      <div className="truncate font-semibold">{c?.name}</div>
-      <div className="truncate text-xs text-stone-500">
-        {job.service} · <span className="num">{job.id}</span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate font-semibold">{c?.name}</div>
+          <div className="truncate text-xs text-stone-500">
+            {job.service} · <span className="num">{job.id}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => (e.stopPropagation(), addJob({ jobId: job.id }))}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="shrink-0 rounded-md border border-accent/40 bg-accent-soft px-2 py-1 text-xs font-medium text-accent-strong hover:bg-accent hover:text-white"
+          aria-label={`Book ${c?.name}: pick a time and who goes`}
+        >
+          Book
+        </button>
       </div>
     </div>
   );
@@ -298,7 +315,7 @@ export function SchedulePage() {
       <DndContext sensors={sensors} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={() => (setActiveId(null), setPreview(null))}>
         {unscheduled.length > 0 && (
           <section aria-label="Waiting to be booked" className="mb-4 rounded-xl border border-dashed border-stone-300 bg-white/60 p-3">
-            <div className="mb-2 text-xs font-medium text-stone-600">Waiting to be booked ({unscheduled.length}). Drag onto a technician to book.</div>
+            <div className="mb-2 text-xs font-medium text-stone-600">Waiting to be booked ({unscheduled.length}). Press Book to pick a time and who goes, or drag onto a technician.</div>
             <div className="flex gap-2 overflow-x-auto pb-1">
               {unscheduled.map((j) => (
                 <TrayJob key={j.id} job={j} />

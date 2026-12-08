@@ -9,8 +9,8 @@ A job and team management web app for a Singapore aircon servicing firm, built a
 
 | Screen | What it does |
 | --- | --- |
-| Today | Who is free, busy or on leave today (Calendar free/busy in Google mode), today's jobs, jobs today, invoices outstanding, renewals due in 60 days, recent changes |
-| Schedule | Day and week views, one column per technician, 8:00 to 19:00. Drag a job to change its time, day or technician; drag its bottom edge to change its length. Unbooked jobs sit in a tray and can be dragged in. Every change updates the job row and the calendar event |
+| Today | One card per technician with a big plain status (Free all day, Free in the morning, Has free time, Fully booked, On leave) and the day listed in time order: one row per job, one dashed green row per free gap with a **+ Book** button. A sentence above the cards says who has free time. Below: today's jobs, invoices outstanding, renewals due in 60 days, recent changes |
+| Schedule | Jobs waiting to be booked have a **Book** button that opens the booking form for that job. Day and week views, one column per technician, 8:00 to 19:00. Drag a job to change its time, day or technician; drag its bottom edge to change its length. Unbooked jobs sit in a tray and can be dragged in. Every change updates the job row and the calendar event |
 | Job tracker | Sortable, filterable table: Date, Customer, Address, Unit, Technician, Last service, Price, Status, Next visit. Sticky header, tabular numbers, status dropdown. Click a row for the slide-out drawer with inline editing; each job also has a full page with a side rail |
 | Clients | Search, add client (name, phone, address, units, contract and renewal date), add job. Drawer plus full page |
 | Invoices | Waiting for payment, to invoice, paid. Draft an invoice (goes to Approvals) and mark it paid by hand |
@@ -35,6 +35,8 @@ npm run screenshots    # runs 16 checks and saves PNGs to screenshots-review/
 ```
 
 `npm run typecheck` runs TypeScript for both the app and the Worker.
+
+**Choosing who goes.** The Add job form, the Book form for a waiting job, and the job drawer and full job page use a "Choose who goes" list instead of a technician dropdown. Each technician's row says in plain words if they are free at the chosen time (for example "Free at 14:00, 1 job that day"), busy ("Busy 13:00 to 15:00 with Ms Liew") or on leave. People on leave cannot be picked.
 
 ## How it fits together
 
