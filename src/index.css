@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-accent: #0e8c9a;
+  --color-accent-strong: #0b7480;
+  --color-accent-soft: #e7f4f5;
+  --color-canvas: #fafaf9;
+  --color-line: #e7e5e4;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  body {
+    @apply bg-canvas text-stone-900 antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button,
+  [role="button"],
+  select,
+  a {
+    touch-action: manipulation;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px; /* stops iOS zooming on focus */
+  }
+  @media (min-width: 768px) {
+    input,
+    select,
+    textarea {
+      font-size: 14px;
+    }
+  }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-md border border-line bg-white px-2.5 py-1.5 text-stone-900 shadow-xs transition-colors placeholder:text-stone-400 hover:border-stone-300 focus:border-accent focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-accent/20;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium text-stone-600;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-white;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .grid-bg {
+    background-image: linear-gradient(to right, rgb(0 0 0 / 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(0 0 0 / 0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.drawer-in {
+  animation: drawer-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
