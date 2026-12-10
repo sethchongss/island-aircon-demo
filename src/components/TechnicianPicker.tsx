@@ -1,3 +1,4 @@
+import { isOnLeave } from "../lib/leave";
 import { Check } from "lucide-react";
 import { useStore } from "../data/store";
 import { endTime, fromMins, toMins } from "../lib/dates";
@@ -29,7 +30,7 @@ export function TechnicianPicker({
   const s = useStore();
   const options: Option[] = s.snap.technicians.map((t) => {
     if (!date) return { id: t.id, name: t.name, colour: t.colour, state: "unknown", detail: "Pick a date to see if they are free" };
-    if (t.leave.includes(date)) return { id: t.id, name: t.name, colour: t.colour, state: "leave", detail: "On leave" };
+    if (isOnLeave(s.snap, t.id, date)) return { id: t.id, name: t.name, colour: t.colour, state: "leave", detail: "On leave" };
     const jobs = s.snap.jobs
       .filter((j) => j.techId === t.id && j.date === date && j.start && j.id !== excludeJobId)
       .sort((a, b) => a.start!.localeCompare(b.start!));

@@ -4,6 +4,8 @@ import { useStore, useAvailability } from "../data/store";
 import type { DayAvailability, Job } from "../data/types";
 import { busyBlocks, freeWindows, isFree, statusOf, STATUS_TEXT, type JobBlock, type TeamStatus } from "../lib/availability";
 import { useAddJob } from "../components/Forms";
+import { LeaveDialog } from "../components/LeaveDialog";
+import { useState } from "react";
 import { addDays, diffDays, endTime, fmtDate, fmtDay, fromMins, money } from "../lib/dates";
 import { useDrawers } from "../lib/nav";
 import { Button, Empty, PageHeader, Stat, StatusSelect } from "../components/ui";
@@ -43,6 +45,7 @@ function TechCard({ a }: { a: DayAvailability }) {
   const s = useStore();
   const { openJob } = useDrawers();
   const addJob = useAddJob();
+  const [leaveFor, setLeaveFor] = useState<string | null>(null);
   const t = s.tech(a.techId)!;
   const blocks = busyBlocks(a, s.snap.jobs, s.today);
   const status = statusOf(a, blocks);
@@ -50,6 +53,8 @@ function TechCard({ a }: { a: DayAvailability }) {
   const segs = segmentsFor(a, blocks);
 
   return (
+    <>
+    {leaveFor && <LeaveDialog techId={leaveFor} onClose={() => setLeaveFor(null)} />}
     <article aria-label={`${t.name}: ${STATUS_TEXT[status]}`} className={`card flex flex-col overflow-hidden ${ui.card}`}>
       <div className={`h-1.5 ${ui.bar}`} aria-hidden />
       <header className="flex items-center gap-3 px-4 pt-3.5">
@@ -131,11 +136,12 @@ function TechCard({ a }: { a: DayAvailability }) {
         ) : (
           <span className="text-xs text-stone-500">{a.onLeave ? "No jobs today" : "No free hour left today"}</span>
         )}
-        <Button size="sm" variant="ghost" onClick={() => s.setLeave(t.id, s.today, !a.onLeave)}>
+        <Button size="sm" variant="ghost" onClick={() => (a.onLeave ? s.removeLeave(t.id, s.today) : setLeaveFor(t.id))}>
           {a.onLeave ? "Mark as working" : "Mark on leave"}
         </Button>
       </footer>
     </article>
+    </>
   );
 }
 

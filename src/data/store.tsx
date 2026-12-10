@@ -4,7 +4,8 @@ import { availabilityFromJobs, type DataAdapter } from "./adapter";
 import { DemoAdapter } from "./demoAdapter";
 import { GoogleAdapter, detectMode } from "./googleAdapter";
 import { DEMO_TODAY, seedApprovals } from "./seed";
-import type { Activity, Approval, Client, DayAvailability, Job, Snapshot, Technician } from "./types";
+import type { Activity, Approval, Client, DayAvailability, Job, Leave, LeaveType, Snapshot, Technician } from "./types";
+import { leaveOnDay, nextLeaveId } from "../lib/leave";
 
 /** Things kept in the browser in both modes: drafts, recent changes, photos, chosen date. */
 interface LocalState {
@@ -44,7 +45,10 @@ interface StoreValue {
   updateClient(id: string, patch: Partial<Client>): void;
   addJob(input: Omit<Job, "id">): Job;
   updateJob(id: string, patch: Partial<Job>, note?: string): void;
-  setLeave(techId: string, date: string, onLeave: boolean): void;
+  /** Adds leave (one day or a range) as a Leave row, with a matching all-day calendar event in Google mode. */
+  addLeave(techId: string, fromDate: string, toDate: string, type: LeaveType, notes?: string): void;
+  /** "Mark as working": cancels the technician's leave covering that day. */
+  removeLeave(techId: string, date: string): void;
   approve(id: string): void;
   editApproval(id: string, body: string): void;
   draftInvoice(jobId: string): void;
@@ -65,7 +69,7 @@ export function useStore() {
   return v;
 }
 
-const EMPTY: Snapshot = { clients: [], jobs: [], technicians: [] };
+const EMPTY: Snapshot = { clients: [], jobs: [], technicians: [], leaves: [] };
 
 function nextId(prefix: string, ids: string[], start: number, pad = 3) {
   const max = ids.reduce((m, id) => {
@@ -216,16 +220,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const setLeave: StoreValue["setLeave"] = (techId, date, onLeave) => {
+  const addLeave: StoreValue["addLeave"] = (techId, fromDate, toDate, type, notes) => {
     const s = snapRef.current;
     const t = s.technicians.find((x) => x.id === techId);
     if (!t) return;
-    const leave = onLeave ? [...new Set([...t.leave, date])] : t.leave.filter((d) => d !== date);
-    const nt = { ...t, leave };
-    commitSnap({ ...s, technicians: s.technicians.map((x) => (x.id === techId ? nt : x)) });
-    run(adapterRef.current.updateTechnician(nt));
-    log(`${t.name} ${onLeave ? "on leave" : "back at work"} ${fmtDayShort(date)}. Calendar updated.`);
-    toast(`${t.name} marked ${onLeave ? "on leave" : "available"} for ${fmtDayShort(date)}.`);
+    const [from, to] = fromDate <= toDate ? [fromDate, toDate] : [toDate, fromDate];
+    const l: Leave = { id: nextLeaveId(s.leaves ?? []), techId, fromDate: from, toDate: to, type, notes: notes || undefined, status: "active" };
+    commitSnap({ ...s, leaves: [...(s.leaves ?? []), l] });
+    run(adapterRef.current.addLeave(l));
+    const span = from === to ? fmtDayShort(from) : `${fmtDayShort(from)} to ${fmtDayShort(to)}`;
+    log(`${t.name} on ${type === "MC" ? "MC" : "leave"} ${span}. Leave tab and calendar updated.`);
+    toast(`${t.name} marked on ${type === "MC" ? "MC" : "leave"} for ${span}. Leave tab and calendar updated.`);
+  };
+
+  /** Makes a technician available again on one day: cancels matching Leave rows and removes old leave_dates entries. */
+  const removeLeave: StoreValue["removeLeave"] = (techId, date) => {
+    const s = snapRef.current;
+    const t = s.technicians.find((x) => x.id === techId);
+    if (!t) return;
+    const matching = leaveOnDay(s, techId, date);
+    const leaves = (s.leaves ?? []).map((l) => (matching.some((m) => m.id === l.id) ? { ...l, status: "cancelled" as const } : l));
+    const calendarLeave = (s.calendarLeave ?? []).filter((c) => !(c.techId === techId && c.date === date));
+    let technicians = s.technicians;
+    if (t.leave.includes(date)) {
+      const nt = { ...t, leave: t.leave.filter((d) => d !== date) };
+      technicians = technicians.map((x) => (x.id === techId ? nt : x));
+      run(adapterRef.current.updateTechnician(nt));
+    }
+    commitSnap({ ...s, leaves, calendarLeave, technicians });
+    run(adapterRef.current.removeLeaveDay(techId, date));
+    const multi = matching.find((m) => m.fromDate !== m.toDate);
+    log(`${t.name} back at work ${fmtDayShort(date)}. Leave tab and calendar updated.`);
+    toast(
+      multi
+        ? `${t.name} marked available for ${fmtDayShort(date)}. The whole leave ${fmtDayShort(multi.fromDate)} to ${fmtDayShort(multi.toDate)} was cancelled.`
+        : `${t.name} marked available for ${fmtDayShort(date)}. Leave tab and calendar updated.`,
+    );
   };
 
   const approve: StoreValue["approve"] = (id) => {
@@ -323,7 +353,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateClient,
     addJob,
     updateJob,
-    setLeave,
+    addLeave,
+    removeLeave,
     approve,
     editApproval,
     draftInvoice,

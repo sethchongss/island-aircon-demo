@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { thisWeekGrid } from "./thisweek";
 import {
   appendRow,
   deleteEvent,
@@ -8,6 +9,14 @@ import {
   googleConfigured,
   insertEvent,
   leaveOn,
+  leaveEventBody,
+  addDaysISO,
+  sheetTabs,
+  addTab,
+  writeCells,
+  TABS,
+  allDayEvents,
+  LEAVE_TITLE,
   moveEvent,
   patchEvent,
   normDate,
@@ -47,6 +56,16 @@ interface Job {
   invoiceNo?: string;
   invoiceSentAt?: string;
   paidAt?: string;
+}
+interface Leave {
+  id: string;
+  techId: string;
+  fromDate: string;
+  toDate: string;
+  type: "annual" | "MC" | "off";
+  notes?: string;
+  status: "active" | "cancelled";
+  calendarEventId?: string;
 }
 interface Technician {
   id: string;
@@ -99,7 +118,7 @@ const jobRec = (x: Job, eventId?: string) => ({
 });
 
 async function lookups(env: Env) {
-  const all = await readAll(env);
+  const { data: all, present } = await readAll(env);
   const technicians: Technician[] = all.Technicians.map((r, i) => ({
     id: r.technician_id,
     name: r.name,
@@ -136,12 +155,122 @@ async function lookups(env: Env) {
     invoiceSentAt: normDate(r.invoice_sent_at) || undefined,
     paidAt: normDate(r.paid_at) || undefined,
   }));
-  return { technicians, clients, jobs, eventIds: Object.fromEntries(all.Jobs.map((r) => [r.job_id, r.calendar_event_id])) };
+  const leaves: Leave[] = all.Leave.map((r) => ({
+    id: r.leave_id,
+    techId: r.technician_id,
+    fromDate: normDate(r.from_date),
+    toDate: normDate(r.to_date) || normDate(r.from_date),
+    type: /mc/i.test(r.type) ? "MC" : /off/i.test(r.type) ? "off" : "annual",
+    notes: r.notes || undefined,
+    status: /cancel/i.test(r.status) ? "cancelled" : "active",
+    calendarEventId: r.calendar_event_id || undefined,
+  }));
+  return { technicians, clients, jobs, leaves, present, eventIds: Object.fromEntries(all.Jobs.map((r) => [r.job_id, r.calendar_event_id])) };
+}
+
+/** Creates the Leave tab (with headers) and the formula-only "This week" tab if they are missing. */
+async function ensureTabs(env: Env, present: Set<string>) {
+  if (!present.has("Leave")) {
+    await addTab(env, "Leave");
+    await writeCells(env, "'Leave'!A1:H1", [[...TABS.Leave]]);
+  }
+  if (!present.has("This week")) {
+    await addTab(env, "This week");
+    await writeCells(env, "'This week'!A1", paddedGrid(thisWeekGrid(), 5), true);
+  }
 }
 
 app.get("/api/data", async (c) => {
-  const { technicians, clients, jobs } = await lookups(c.env);
-  return c.json({ technicians, clients, jobs });
+  const { technicians, clients, jobs, leaves, present } = await lookups(c.env);
+  // Best effort: never fail loading because a tab could not be created.
+  if (!present.has("Leave") || !present.has("This week")) {
+    try {
+      await ensureTabs(c.env, present);
+    } catch (e) {
+      console.error("Could not create Leave / This week tabs", e);
+    }
+  }
+  const calendarLeave = await calendarLeaveDays(c.env, technicians, leaves);
+  return c.json({ technicians, clients, jobs, leaves, calendarLeave });
+});
+
+const leaveRec = (l: Leave, eventId?: string) => ({
+  leave_id: l.id,
+  technician_id: l.techId,
+  from_date: l.fromDate,
+  to_date: l.toDate,
+  type: l.type,
+  notes: l.notes,
+  calendar_event_id: eventId ?? l.calendarEventId,
+  status: l.status,
+});
+
+/** Pads short rows with "" so a PUT clears old content in those cells (PUT leaves out cells that are not sent). */
+function paddedGrid(grid: string[][], width: number) {
+  return grid.map((r) => [...r, ...Array(Math.max(0, width - r.length)).fill("")]);
+}
+
+/** Rewrite the "This week" formulas, e.g. after the formulas in the app changed. */
+app.post("/api/setup/this-week", async (c) => {
+  const tabs = await sheetTabs(c.env);
+  if (!tabs.some((t) => t.title === "This week")) await addTab(c.env, "This week");
+  await writeCells(c.env, "'This week'!A1", paddedGrid(thisWeekGrid(), 5), true);
+  return c.json({ ok: true });
+});
+
+async function ensureLeaveTab(env: Env) {
+  const tabs = await sheetTabs(env);
+  if (!tabs.some((t) => t.title === "Leave")) {
+    await addTab(env, "Leave");
+    await writeCells(env, "'Leave'!A1:H1", [[...TABS.Leave]]);
+  }
+}
+
+/** Adds a Leave row (the master record) and an all-day event on the technician's calendar with the leave_id. */
+app.post("/api/leave", async (c) => {
+  const leave = await c.req.json<Leave>();
+  await ensureLeaveTab(c.env);
+  const { technicians } = await lookups(c.env);
+  const tech = technicians.find((t) => t.id === leave.techId);
+  let eventId: string | undefined;
+  if (tech?.calendarId) {
+    eventId = (await insertEvent(c.env, tech.calendarId, leaveEventBody(leave, tech.name))).id;
+  }
+  await appendRow(c.env, "Leave", leaveRec({ ...leave, status: "active" }, eventId));
+  return c.json({ ok: true, eventId });
+});
+
+/**
+ * Makes a technician available again on one day.
+ *  - every active Leave row for that technician covering the day is marked cancelled and its calendar event deleted;
+ *  - all-day Leave/MC/Off events on that day that have no Leave row (added straight in Google Calendar) are deleted too.
+ */
+app.post("/api/leave/cancel-day", async (c) => {
+  const { techId, date } = await c.req.json<{ techId: string; date: string }>();
+  if (!techId || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return c.json({ error: "techId and date=YYYY-MM-DD are needed" }, 400);
+  const { technicians, leaves } = await lookups(c.env);
+  const tech = technicians.find((t) => t.id === techId);
+  const matching = leaves.filter((l) => l.status === "active" && l.techId === techId && l.fromDate <= date && date <= (l.toDate || l.fromDate));
+  const cancelled: string[] = [];
+  let deletedEvents = 0;
+  const activeIds = new Set(leaves.filter((l) => l.status === "active").map((l) => l.id));
+  if (tech?.calendarId) {
+    for (const e of await allDayEvents(c.env, tech.calendarId, date, date)) {
+      const lid = e.extendedProperties?.private?.leaveId;
+      // Linked to a Leave row being cancelled now, or a leave event with no active Leave row behind it.
+      const linked = lid ? matching.some((l) => l.id === lid) : false;
+      const orphan = !lid || !activeIds.has(lid);
+      if (linked || (orphan && LEAVE_TITLE.test(e.summary ?? ""))) {
+        await deleteEvent(c.env, tech.calendarId, e.id);
+        deletedEvents++;
+      }
+    }
+  }
+  for (const l of matching) {
+    await upsertRow(c.env, "Leave", l.id, leaveRec({ ...l, status: "cancelled" }, ""));
+    cancelled.push(l.id);
+  }
+  return c.json({ ok: true, cancelled, deletedEvents });
 });
 
 app.post("/api/clients", async (c) => {
@@ -156,16 +285,16 @@ app.put("/api/clients/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * Only clears old leave_dates values (when someone is marked working on a day that was leave in the old column).
+ * New leave goes in the Leave tab; the other Technicians columns are left as they are.
+ */
 app.put("/api/technicians/:id", async (c) => {
   const t = await c.req.json<Technician>();
-  await upsertRow(c.env, "Technicians", t.id, {
-    technician_id: t.id,
-    name: t.name,
-    phone: t.phone,
-    calendar_id: t.calendarId,
-    colour: t.colour,
-    leave_dates: t.leave.join(", "),
-  });
+  const { data: all } = await readAll(c.env);
+  const row = all.Technicians.find((r) => r.technician_id === t.id);
+  if (!row) return c.json({ error: "Technician not found" }, 404);
+  await upsertRow(c.env, "Technicians", t.id, { ...row, leave_dates: (t.leave ?? []).join(", ") });
   return c.json({ ok: true });
 });
 
@@ -215,14 +344,18 @@ app.put("/api/jobs/:id", async (c) => {
 app.get("/api/availability", async (c) => {
   const date = c.req.query("date") ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: "date=YYYY-MM-DD is needed" }, 400);
-  const { technicians } = await lookups(c.env);
+  const { technicians, leaves } = await lookups(c.env);
   const withCal = technicians.filter((t) => t.calendarId);
   const busy = withCal.length ? await freeBusy(c.env, withCal.map((t) => t.calendarId!), date) : {};
   const hhmm = (iso: string) =>
     new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: c.env.TIME_ZONE || "Asia/Singapore" });
   const out = await Promise.all(
     technicians.map(async (t) => {
-      const onLeave = t.leave.includes(date) || (t.calendarId ? await leaveOn(c.env, t.calendarId, date) : false);
+      // On leave if the Leave tab, the old leave_dates cell, or an all-day Leave/MC/Off calendar event says so.
+      const onLeave =
+        leaves.some((l) => l.status === "active" && l.techId === t.id && l.fromDate <= date && date <= (l.toDate || l.fromDate)) ||
+        t.leave.includes(date) ||
+        (t.calendarId ? await leaveOn(c.env, t.calendarId, date) : false);
       const blocks = (t.calendarId ? busy[t.calendarId]?.busy ?? [] : []).map((b) => ({ start: hhmm(b.start), end: hhmm(b.end) }));
       // An all-day leave event shows as busy all day; leave it out of the busy list.
       return { techId: t.id, onLeave, busy: onLeave ? [] : blocks.filter((b) => !(b.start === "00:00" && b.end === "00:00")) };
@@ -237,3 +370,35 @@ app.onError((err, c) => {
 });
 
 export default app;
+
+/**
+ * Leave days on each technician's calendar (all-day events titled Leave, MC or Off) from 60 days
+ * before today to 180 days after. Events the app created for a Leave row carry a leaveId and are
+ * skipped, so the same leave is not listed twice. Best effort: failures give an empty list.
+ */
+async function calendarLeaveDays(env: Env, technicians: Technician[], leaves: Leave[]) {
+  const known = new Set(leaves.map((l) => l.id));
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const from = addDaysISO(today, -60);
+  const to = addDaysISO(today, 180);
+  const out: { techId: string; date: string }[] = [];
+  await Promise.all(
+    technicians
+      .filter((t) => t.calendarId)
+      .map(async (t) => {
+        try {
+          for (const e of await allDayEvents(env, t.calendarId!, from, to)) {
+            if (!LEAVE_TITLE.test(e.summary ?? "")) continue;
+            const lid = e.extendedProperties?.private?.leaveId;
+            if (lid && known.has(lid)) continue;
+            const start = e.start!.date!;
+            const endExcl = e.end?.date ?? addDaysISO(start, 1);
+            for (let d = start; d < endExcl; d = addDaysISO(d, 1)) out.push({ techId: t.id, date: d });
+          }
+        } catch (err) {
+          console.error("Calendar leave read failed", err);
+        }
+      }),
+  );
+  return out;
+}

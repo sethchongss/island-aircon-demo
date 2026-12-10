@@ -10,3 +10,4 @@ service-account*.json
 !.dev.vars.example
 screenshots-review/
 design-refs/
+screenshots-live/

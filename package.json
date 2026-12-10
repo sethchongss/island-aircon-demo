@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "deploy": "npm run build && wrangler deploy",
     "cf-typegen": "wrangler types",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -32,6 +33,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
+    "vitest": "^4.1.12",
     "wrangler": "^4.171.1"
   }
 }

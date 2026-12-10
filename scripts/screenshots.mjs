@@ -227,6 +227,47 @@ const hafizPicked = await addDlg.getByRole("radio", { name: /^Hafiz/ }).getAttri
 check("Clicking a free row opens Add job with that time and technician", preStart === "08:00" && hafizPicked === "true", `start=${preStart}, Hafiz selected=${hafizPicked}`);
 await page.keyboard.press("Escape");
 
+// Leave: mark a technician on leave (one day and a range) and mark them working again (demo mode)
+await page.evaluate(() => localStorage.clear());
+await go("/");
+const savedLeaves = async () => page.evaluate(() => JSON.parse(localStorage.getItem("island-aircon-demo:data:v1") ?? "{}").leaves ?? []);
+const danielCard = page.locator('article[aria-label^="Daniel:"]');
+await danielCard.getByRole("button", { name: "Mark on leave" }).click();
+const leaveDlg = page.getByRole("dialog");
+await leaveDlg.getByRole("radio", { name: "MC (sick leave)" }).check();
+await shot("29-leave-dialog-desktop");
+await leaveDlg.getByRole("button", { name: "Save leave" }).click();
+await page.waitForTimeout(300);
+let lv = await savedLeaves();
+const danielMarked = (await danielCard.getAttribute("aria-label")).includes("On leave");
+check("Mark on leave saves a Leave row for today", lv.some((l) => l.techId === "T3" && l.fromDate === "2026-12-08" && l.toDate === "2026-12-08" && l.type === "MC" && l.status === "active") && danielMarked, JSON.stringify(lv.filter((l) => l.techId === "T3")));
+await shot("30-today-daniel-on-leave");
+await danielCard.getByRole("button", { name: "Mark as working" }).click();
+await page.waitForTimeout(300);
+lv = await savedLeaves();
+const danielBack = !(await danielCard.getAttribute("aria-label")).includes("On leave");
+check("Mark as working cancels the Leave row", lv.filter((l) => l.techId === "T3" && l.fromDate === "2026-12-08").every((l) => l.status === "cancelled") && danielBack);
+
+// Multi-day leave for Hafiz, then check the Schedule week view shows it
+const hafizCard = page.locator('article[aria-label^="Hafiz:"]');
+await hafizCard.getByRole("button", { name: "Mark on leave" }).click();
+await page.getByRole("dialog").getByLabel("To (same day for one day)").fill("2026-12-09");
+await page.getByRole("dialog").getByRole("button", { name: "Save leave" }).click();
+await page.waitForTimeout(300);
+await go("/schedule");
+const leaveLanes = await page.locator('[data-on-leave="true"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-lane")));
+await shot("31-schedule-week-leave");
+check(
+  "Schedule week shades Hafiz on leave on both days (8 and 9 Dec)",
+  leaveLanes.includes("2026-12-08|T2") && leaveLanes.includes("2026-12-09|T2"),
+  leaveLanes.join(", "),
+);
+await go("/");
+await page.locator('article[aria-label^="Hafiz:"]').getByRole("button", { name: "Mark as working" }).click();
+await page.waitForTimeout(300);
+lv = await savedLeaves();
+check("Multi-day leave is cancelled as a whole", lv.some((l) => l.techId === "T2" && l.fromDate === "2026-12-08" && l.toDate === "2026-12-09" && l.status === "cancelled"));
+
 check("No console or page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
 const failed = checks.filter((c) => !c.ok).length;

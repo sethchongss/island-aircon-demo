@@ -1,5 +1,5 @@
 import type { DataAdapter } from "./adapter";
-import type { Client, DayAvailability, Job, Snapshot, Technician } from "./types";
+import type { Client, DayAvailability, Job, Leave, Snapshot, Technician } from "./types";
 
 /** Thin client for the Worker API in worker/index.ts. All Google calls happen in the Worker. */
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -30,6 +30,12 @@ export class GoogleAdapter implements DataAdapter {
   }
   async updateTechnician(tech: Technician) {
     await api(`/technicians/${encodeURIComponent(tech.id)}`, { method: "PUT", body: JSON.stringify(tech) });
+  }
+  async addLeave(leave: Leave) {
+    await api("/leave", { method: "POST", body: JSON.stringify(leave) });
+  }
+  async removeLeaveDay(techId: string, date: string) {
+    await api("/leave/cancel-day", { method: "POST", body: JSON.stringify({ techId, date }) });
   }
   availability(date: string): Promise<DayAvailability[]> {
     return api<DayAvailability[]>(`/availability?date=${date}`);

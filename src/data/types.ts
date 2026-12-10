@@ -7,7 +7,29 @@ export interface Technician {
   phone: string;
   colour: string; // soft background colour used on the schedule
   calendarId?: string; // Google Calendar ID (Google mode)
-  leave: string[]; // ISO dates the technician is on leave
+  /** @deprecated Old leave list from the Technicians tab's leave_dates column. Still read so old Sheets keep working. */
+  leave: string[];
+}
+
+export const LEAVE_TYPES = ["annual", "MC", "off"] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+
+/** One row in the Leave tab, the master record for leave. fromDate and toDate are inclusive. */
+export interface Leave {
+  id: string; // LV-001
+  techId: string;
+  fromDate: string; // ISO date
+  toDate: string; // ISO date
+  type: LeaveType;
+  notes?: string;
+  status: "active" | "cancelled";
+  calendarEventId?: string;
+}
+
+/** Days a technician's calendar marks as leave with an all-day "Leave", "MC" or "Off" event (Google mode). */
+export interface CalendarLeave {
+  techId: string;
+  date: string;
 }
 
 export interface Client {
@@ -65,6 +87,9 @@ export interface Snapshot {
   clients: Client[];
   jobs: Job[];
   technicians: Technician[];
+  leaves: Leave[];
+  /** Google mode only: leave days found on the calendars but not in the Leave tab. */
+  calendarLeave?: CalendarLeave[];
 }
 
 /** Availability for one technician on one day. */

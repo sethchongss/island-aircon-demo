@@ -1,13 +1,19 @@
 import { addMonths, addDays } from "../lib/dates";
-import { serviceFor, type Approval, type Client, type Job, type JobStatus, type Technician } from "./types";
+import { serviceFor, type Approval, type Client, type Job, type JobStatus, type Leave, type Technician } from "./types";
 
 export const DEMO_TODAY = "2026-12-08";
 
 export const seedTechnicians: Technician[] = [
   { id: "T1", name: "Raju", phone: "+65 9123 4501", colour: "#DCE7FB", leave: [] },
   { id: "T2", name: "Hafiz", phone: "+65 9123 4502", colour: "#E9E1F7", leave: [] },
-  { id: "T3", name: "Daniel", phone: "+65 9123 4503", colour: "#FBE8D6", leave: ["2026-12-18", "2026-12-19"] },
-  { id: "T4", name: "Wei Jie", phone: "+65 9123 4504", colour: "#DDF0DA", leave: ["2026-12-08"] },
+  { id: "T3", name: "Daniel", phone: "+65 9123 4503", colour: "#FBE8D6", leave: [] },
+  { id: "T4", name: "Wei Jie", phone: "+65 9123 4504", colour: "#DDF0DA", leave: [] },
+];
+
+// Leave tab: one row per leave. Daniel has two days of annual leave; Wei Jie is on MC today.
+export const seedLeaves: Leave[] = [
+  { id: "LV-001", techId: "T3", fromDate: "2026-12-18", toDate: "2026-12-19", type: "annual", status: "active" },
+  { id: "LV-002", techId: "T4", fromDate: "2026-12-08", toDate: "2026-12-08", type: "MC", status: "active" },
 ];
 
 // [name, address, units, renewal date (contract) or "" (no contract)]

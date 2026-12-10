@@ -1,3 +1,4 @@
+import { isOnLeave } from "../lib/leave";
 import { Camera, Check, MapPin, Phone, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button, Empty, StatusPill } from "../components/ui";
@@ -151,7 +152,7 @@ export function MyJobsPage() {
   };
   const tech = s.tech(me);
   const jobs = s.snap.jobs.filter((j) => j.techId === me && j.date === s.today && j.start).sort((a, b) => a.start!.localeCompare(b.start!));
-  const onLeave = tech?.leave.includes(s.today);
+  const onLeave = tech ? isOnLeave(s.snap, tech.id, s.today) : false;
 
   return (
     <div className="mx-auto max-w-md">

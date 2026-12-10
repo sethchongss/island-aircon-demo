@@ -3,7 +3,7 @@
 A job and team management web app for a Singapore aircon servicing firm, built as a demo a prospect can open and click around in. It runs on Cloudflare Workers (static assets plus a small API), with the code kept here.
 
 - **Demo mode** (the default) needs no setup at all. It loads sample data for the made-up firm "Island Aircon", keeps every change in the visitor's own browser (localStorage), and has a **Reset demo data** button. "Today" opens on Tue 8 Dec 2026 so the seeded day looks full; the date picker in the top bar changes it.
-- **Google mode** switches on when the Google secrets are set. Google Sheets becomes the system of record (Clients, Jobs and Technicians tabs) and each technician has their own Google Calendar.
+- **Google mode** switches on when the Google secrets are set. Google Sheets becomes the system of record (Clients, Jobs, Technicians and Leave tabs) and each technician has their own Google Calendar.
 
 ## Screens
 
@@ -69,14 +69,21 @@ You need a Google account (ideally the firm's Google Workspace), a Google Sheet 
 1. **Google Cloud project.** Go to <https://console.cloud.google.com/>, create a project (e.g. `island-aircon`).
 2. **Turn on the APIs.** In *APIs and services > Library*, enable **Google Sheets API** and **Google Calendar API**.
 3. **Service account.** In *IAM and admin > Service accounts*, create one (e.g. `jobs-app`). No roles are needed. Open it, go to *Keys > Add key > Create new key > JSON*, and download the key file. Keep it safe and never commit it (`service-account*.json` is in `.gitignore`).
-4. **The Sheet.** Create a Google Sheet with three tabs named exactly `Clients`, `Jobs` and `Technicians`, with these headers in row 1:
+4. **The Sheet.** Create a Google Sheet with tabs named exactly `Clients`, `Jobs`, `Technicians` and `Leave`, with these headers in row 1:
    - Clients: `client_id, name, phone, address, units, contract, renewal_date, created_at, notes`
    - Jobs: `job_id, client_id, date, start, duration_mins, technician_id, service, price, status, last_service, next_visit, notes, invoice_no, invoice_sent_at, paid_at, calendar_event_id`
    - Technicians: `technician_id, name, phone, calendar_id, colour, leave_dates`
+   - Leave: `leave_id, technician_id, from_date, to_date, type, notes, calendar_event_id, status`
+
+   **Leave.** The Leave tab is the master list for leave, one row per leave. `from_date` and `to_date` are inclusive (`YYYY-MM-DD`), `type` is `annual`, `MC` or `off`, and `status` is `active` or `cancelled`. The app adds the Leave tab with its headers if the Sheet does not have one. The old `leave_dates` column on the Technicians tab is still read so older Sheets keep working, but the app no longer writes to it.
 
    To start with the sample data, import the CSVs in `sheet-template/` (*File > Import > Upload*, "Replace current sheet" on each tab) and **untick "Convert text to numbers, dates, and formulas"** so phone numbers and dates stay as typed. Dates are stored as `YYYY-MM-DD` and times as `HH:MM`; the Worker also accepts day-first dates like `8/12/2026`.
 5. **Share the Sheet** with the service account's email (`...@....iam.gserviceaccount.com`) as **Editor**. The Sheet ID is the long part of its URL between `/d/` and `/edit`.
-6. **Calendars.** Create one Google Calendar per technician (or use each technician's own). In each calendar's *Settings and sharing > Share with specific people*, add the service account email with **Make changes to events**. Copy each *Calendar ID* (under *Integrate calendar*) into the `calendar_id` column of the Technicians tab. Leave is read from all-day events titled e.g. "Leave" or "MC", or from the `leave_dates` column.
+6. **Calendars.** Create one Google Calendar per technician (or use each technician's own). In each calendar's *Settings and sharing > Share with specific people*, add the service account email with **Make changes to events**. Copy each *Calendar ID* (under *Integrate calendar*) into the `calendar_id` column of the Technicians tab. A technician counts as on leave on a day if an active Leave row covers it, an old `leave_dates` value lists it, or their calendar has an all-day event titled with the word "Leave", "MC" or "Off". The same leave is never counted twice: calendar events the app created carry the `leave_id` and are matched to their Leave row.
+
+**Mark on leave.** On the Today screen, "Mark on leave" opens a small form (from and to dates, type, notes). It adds a Leave row and an all-day event on that technician's calendar titled `Leave`, `MC` or `Off` to match the type, with the `leave_id` in a private extended property (`leaveId`). "Mark as working" marks the Leave row `cancelled` and deletes its calendar event. It also deletes all-day Leave, MC or Off events on that day that were added straight in Google Calendar and have no active Leave row. In demo mode the same buttons keep a Leave list in the browser, and Today and Schedule show leave the same way.
+
+**"This week" tab.** A read-only tab, one block per day from Monday to Saturday of the current week, showing technician, time, client, service and status for each job, plus who is on leave that day. It is built only from formulas (FILTER, SORT and TEXTJOIN) over Jobs, Clients, Technicians and Leave, so it never holds its own data. In Google mode the app creates it and writes the formulas if it is missing. The exact formulas are in [`sheet-template/This-week-formulas.md`](sheet-template/This-week-formulas.md).
 7. **Secrets on the Worker** (each command prompts for the value, so it never lands in your shell history):
 
    ```bash
@@ -118,3 +125,12 @@ git push -u origin main
 ```
 
 Optional: in the Cloudflare dashboard, *Workers and Pages > island-aircon-demo > Settings > Builds*, connect the GitHub repo so every push to `main` deploys (build command `npm run build`, deploy command `npx wrangler deploy`).
+
+## Tests
+
+```bash
+npm test          # Worker API tests with Google Sheets and Calendar mocked (Vitest)
+npm run typecheck
+npm run build && npx vite preview --port 4173 &
+npm run screenshots   # browser checks of the demo, saves screenshots
+```

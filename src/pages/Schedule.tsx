@@ -1,3 +1,4 @@
+import { isOnLeave } from "../lib/leave";
 import {
   DndContext,
   DragOverlay,
@@ -180,6 +181,7 @@ function Lane({
     <div
       ref={setNodeRef}
       data-lane={laneId(date, techId)}
+      data-on-leave={onLeave ? "true" : undefined}
       className={`relative border-l border-line ${onLeave ? "bg-stone-100 [background-image:repeating-linear-gradient(45deg,transparent_0_6px,rgb(255_255_255/0.7)_6px_12px)]" : isOver ? "bg-accent-soft/60" : ""}`}
       style={{ height: GRID_H }}
     >
@@ -368,7 +370,7 @@ export function SchedulePage() {
                       )}
                       <div className="flex">
                         {techs.map((t) => {
-                          const leave = t.leave.includes(d);
+                          const leave = isOnLeave(s.snap, t.id, d);
                           return (
                             <div key={t.id} className={`flex-1 truncate px-1 py-1.5 text-center ${compact ? "text-[10px]" : "text-sm"} font-medium ${leave ? "text-stone-400" : "text-stone-700"}`} style={{ minWidth: laneMin }}>
                               {!compact && <span className="mr-1.5 inline-block size-2 rounded-full align-middle" style={{ background: t.colour, boxShadow: "inset 0 0 0 1px rgb(0 0 0 / .15)" }} />}
@@ -409,7 +411,7 @@ export function SchedulePage() {
                           <Lane
                             date={d}
                             techId={t.id}
-                            onLeave={t.leave.includes(d)}
+                            onLeave={isOnLeave(s.snap, t.id, d)}
                             compact={compact}
                             colour={t.colour}
                             jobs={s.snap.jobs.filter((j) => j.date === d && j.techId === t.id && j.start)}

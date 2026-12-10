@@ -95,18 +95,17 @@ export const TABS = {
     "calendar_event_id",
   ],
   Technicians: ["technician_id", "name", "phone", "calendar_id", "colour", "leave_dates"],
+  // The master list for leave. leave_dates on Technicians is kept only so old Sheets still work.
+  Leave: ["leave_id", "technician_id", "from_date", "to_date", "type", "notes", "calendar_event_id", "status"],
+  "This week": [],
 } as const;
+
+/** Tabs the app can create if they are missing (the Leave tab, and the formula-only This week tab). */
+export const OPTIONAL_TABS: Tab[] = ["Leave"];
 export type Tab = keyof typeof TABS;
 
 const colLetter = (n: number) => String.fromCharCode(64 + n); // fine up to Z
 
-export async function readTab(env: GoogleEnv, tab: Tab): Promise<Record<string, string>[]> {
-  const cols = TABS[tab];
-  const r = await gfetch<{ values?: string[][] }>(env, `${SHEETS}/${env.GOOGLE_SHEET_ID}/values/${encodeURIComponent(`${tab}!A2:${colLetter(cols.length)}`)}`);
-  return (r.values ?? [])
-    .filter((row) => row[0])
-    .map((row) => Object.fromEntries(cols.map((c, i) => [c, row[i] ?? ""])));
-}
 
 /** Accepts 2026-12-08, 8/12/2026 (day first) or 08/12/2026, and 9:00 or 09:00, so hand-edited cells still work. */
 export function normDate(v: string): string {
@@ -121,14 +120,49 @@ export function normTime(v: string): string {
   return m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
 }
 
+export async function sheetTabs(env: GoogleEnv): Promise<{ sheetId: number; title: string }[]> {
+  const r = await gfetch<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
+    env,
+    `${SHEETS}/${env.GOOGLE_SHEET_ID}?fields=sheets.properties(sheetId,title)`,
+  );
+  return r.sheets.map((x) => x.properties);
+}
+
+export async function addTab(env: GoogleEnv, title: string) {
+  await gfetch(env, `${SHEETS}/${env.GOOGLE_SHEET_ID}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }),
+  });
+}
+
+export async function writeCells(env: GoogleEnv, range: string, values: string[][], formulas = false) {
+  await gfetch(env, `${SHEETS}/${env.GOOGLE_SHEET_ID}/values/${encodeURIComponent(range)}?valueInputOption=${formulas ? "USER_ENTERED" : "RAW"}`, {
+    method: "PUT",
+    body: JSON.stringify({ values }),
+  });
+}
+
+const REQUIRED_TABS: Tab[] = ["Clients", "Jobs", "Technicians"];
+const DATA_TABS: Tab[] = [...REQUIRED_TABS, ...OPTIONAL_TABS];
+
+/**
+ * Reads the data tabs. Leave is optional: a Sheet made before the Leave tab existed still loads.
+ * Returns which optional tabs exist so callers know whether to create them.
+ */
 export async function readAll(env: GoogleEnv) {
-  const ranges = (Object.keys(TABS) as Tab[]).map((t) => `ranges=${encodeURIComponent(`${t}!A2:${colLetter(TABS[t].length)}`)}`).join("&");
-  const r = await gfetch<{ valueRanges: { values?: string[][] }[] }>(env, `${SHEETS}/${env.GOOGLE_SHEET_ID}/values:batchGet?${ranges}`);
+  const present = new Set((await sheetTabs(env)).map((t) => t.title));
+  const wanted = DATA_TABS;
+  const fetchTabs = wanted.filter((t) => present.has(t));
+  const ranges = fetchTabs.map((t) => `ranges=${encodeURIComponent(`'${t}'!A2:${colLetter(TABS[t].length)}`)}`).join("&");
+  const r = fetchTabs.length
+    ? await gfetch<{ valueRanges: { values?: string[][] }[] }>(env, `${SHEETS}/${env.GOOGLE_SHEET_ID}/values:batchGet?${ranges}`)
+    : { valueRanges: [] };
   const out = {} as Record<Tab, Record<string, string>[]>;
-  (Object.keys(TABS) as Tab[]).forEach((t, i) => {
+  for (const t of wanted) out[t] = [];
+  fetchTabs.forEach((t, i) => {
     out[t] = (r.valueRanges[i]?.values ?? []).filter((row) => row[0]).map((row) => Object.fromEntries(TABS[t].map((c, k) => [c, row[k] ?? ""])));
   });
-  return out;
+  return { data: out, present };
 }
 
 function toRow(tab: Tab, rec: Record<string, string | number | undefined>) {
@@ -229,11 +263,41 @@ export async function freeBusy(env: GoogleEnv, calendarIds: string[], date: stri
   return r.calendars;
 }
 
-/** All-day events whose title mentions leave, e.g. "Leave" or "On leave", count as leave. */
-export async function leaveOn(env: GoogleEnv, calendarId: string, date: string): Promise<boolean> {
+export const LEAVE_TITLE = /\bleave\b|\bmc\b|\boff\b/i;
+
+/** All-day events on a calendar between two dates (inclusive). */
+export async function allDayEvents(env: GoogleEnv, calendarId: string, fromDate: string, toDate: string): Promise<CalEvent[]> {
   const r = await gfetch<{ items?: CalEvent[] }>(
     env,
-    `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?timeMin=${encodeURIComponent(`${date}T00:00:00+08:00`)}&timeMax=${encodeURIComponent(`${date}T23:59:59+08:00`)}&singleEvents=true&maxResults=50`,
+    `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?timeMin=${encodeURIComponent(`${fromDate}T00:00:00+08:00`)}&timeMax=${encodeURIComponent(`${toDate}T23:59:59+08:00`)}&singleEvents=true&maxResults=250`,
   );
-  return (r.items ?? []).some((e) => e.start?.date && /\bleave\b|\bmc\b|\boff\b/i.test(e.summary ?? ""));
+  return (r.items ?? []).filter((e) => e.start?.date);
+}
+
+/** All-day events whose title mentions leave, e.g. "Leave", "MC" or "Off", count as leave. */
+export async function leaveOn(env: GoogleEnv, calendarId: string, date: string): Promise<boolean> {
+  return (await allDayEvents(env, calendarId, date, date)).some((e) => LEAVE_TITLE.test(e.summary ?? ""));
+}
+
+/* ------------------------------ Leave ------------------------------ */
+
+export function addDaysISO(iso: string, n: number) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** All-day event for a leave row. Google all-day end dates are exclusive, so the end is the day after to_date. */
+export function leaveEventBody(
+  leave: { id: string; fromDate: string; toDate: string; type: string; notes?: string },
+  techName: string,
+) {
+  const title = leave.type.toLowerCase() === "mc" ? "MC" : leave.type.toLowerCase() === "off" ? "Off" : "Leave";
+  return {
+    summary: title,
+    description: `${techName} on ${title === "MC" ? "MC" : title.toLowerCase()}\nLeave ${leave.id}${leave.notes ? `\n${leave.notes}` : ""}`,
+    start: { date: leave.fromDate },
+    end: { date: addDaysISO(leave.toDate, 1) },
+    transparency: "opaque",
+    extendedProperties: { private: { leaveId: leave.id } },
+  };
 }

@@ -1,4 +1,5 @@
-import type { Client, DayAvailability, Job, Snapshot, Technician } from "./types";
+import { isOnLeave } from "../lib/leave";
+import type { Client, DayAvailability, Job, Leave, Snapshot, Technician } from "./types";
 
 /**
  * The UI talks only to this interface. Two implementations:
@@ -16,6 +17,11 @@ export interface DataAdapter {
   /** Updates the job row and keeps the calendar event in step (time, technician, date). */
   updateJob(job: Job, previous: Job): Promise<void>;
   updateTechnician(tech: Technician): Promise<void>;
+  /** Adds a Leave row and, in Google mode, an all-day event on the technician's calendar. */
+  addLeave(leave: Leave): Promise<void>;
+  /** Marks the Leave row cancelled and, in Google mode, deletes its calendar event. */
+  /** Cancels leave for a technician on one day (Leave rows and leave calendar events). */
+  removeLeaveDay(techId: string, date: string): Promise<void>;
   /** Free or busy per technician for one day. */
   availability(date: string, snapshot: Snapshot): Promise<DayAvailability[]>;
   /** Demo only: put the seeded data back. */
@@ -26,7 +32,7 @@ export interface DataAdapter {
 export function availabilityFromJobs(date: string, snap: Snapshot): DayAvailability[] {
   return snap.technicians.map((t) => ({
     techId: t.id,
-    onLeave: t.leave.includes(date),
+    onLeave: isOnLeave(snap, t.id, date),
     busy: snap.jobs
       .filter((j) => j.techId === t.id && j.date === date && j.start)
       .sort((a, b) => a.start!.localeCompare(b.start!))
