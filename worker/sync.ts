@@ -77,6 +77,8 @@ function localParts(t?: { dateTime?: string; date?: string }): { date: string; t
   if (!t) return { date: "", time: "" };
   if (t.date) return { date: t.date, time: "" };
   if (!t.dateTime) return { date: "", time: "" };
+  // Event bodies we send carry no offset (Singapore local time); Google returns an offset.
+  if (!/(Z|[+-]\d{2}:?\d{2})$/.test(t.dateTime)) return { date: t.dateTime.slice(0, 10), time: t.dateTime.slice(11, 16) };
   const d = new Date(t.dateTime);
   const sg = new Date(d.getTime() + 8 * 3600 * 1000).toISOString();
   return { date: sg.slice(0, 10), time: sg.slice(11, 16) };
