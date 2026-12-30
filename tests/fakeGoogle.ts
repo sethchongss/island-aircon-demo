@@ -141,6 +141,11 @@ export class FakeGoogle {
       }
       return this.json({ replies: [{}] });
     }
+    if (path === "/values:batchUpdate" && method === "POST") {
+      const data = (body as { data?: { range: string; values: Cell[][] }[] }).data ?? [];
+      for (const d of data) this.writeRange(d.range, d.values, false);
+      return this.json({ totalUpdatedCells: data.length });
+    }
     if (path === "/values:batchGet" && method === "GET") {
       const ranges = url.searchParams.getAll("ranges");
       return this.json({ valueRanges: ranges.map((r) => ({ range: r, values: this.readRange(r) })) });

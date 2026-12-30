@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { thisWeekGrid } from "./thisweek";
+import { syncSheetToCalendar } from "./sync";
 import {
   appendRow,
   deleteEvent,
@@ -80,6 +81,14 @@ const app = new Hono<{ Bindings: Env }>();
 
 app.get("/api/config", (c) => c.json({ mode: googleConfigured(c.env) ? "google" : "demo" }));
 app.get("/api/health", (c) => c.json({ ok: true }));
+
+/** Runs the Sheet-to-Calendar reconcile on demand (same as the cron trigger). */
+app.post("/api/sync", async (c) => {
+  if (!googleConfigured(c.env)) return c.json({ error: "Google mode is off. The app runs on demo data in the browser." }, 404);
+  const summary = await syncSheetToCalendar(c.env);
+  console.log("sync (manual)", JSON.stringify(summary));
+  return c.json({ ok: summary.errors === 0, syncedAt: new Date().toISOString(), summary });
+});
 
 // Everything below needs Google mode.
 app.use("/api/*", async (c, next) => {
@@ -369,7 +378,20 @@ app.onError((err, c) => {
   return c.json({ error: err.message }, 500);
 });
 
-export default app;
+export default {  fetch: app.fetch,
+  /** Cron trigger: reconcile the calendars with the Sheet, only when Google mode is configured. */
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (!googleConfigured(env)) {
+      console.log("sync skipped: Google mode is off");
+      return;
+    }
+    ctx.waitUntil(
+      syncSheetToCalendar(env)
+        .then((summary) => console.log("sync (cron)", JSON.stringify(summary)))
+        .catch((e) => console.error("sync (cron) failed", e instanceof Error ? e.message.slice(0, 200) : "error")),
+    );
+  },
+};
 
 /**
  * Leave days on each technician's calendar (all-day events titled Leave, MC or Off) from 60 days

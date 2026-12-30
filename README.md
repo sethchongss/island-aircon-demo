@@ -51,6 +51,7 @@ src/                    React app (Vite, React 19, Tailwind 4, dnd-kit, React Ro
 worker/
   index.ts              Hono API: /api/config, /api/data, /api/clients, /api/jobs, /api/availability
   google.ts             Google Sheets and Calendar over REST, service-account JWT signed with Web Crypto
+  sync.ts               Sheet-to-Calendar sync (cron every 5 minutes and POST /api/sync)
 sheet-template/         The sample data as CSV, one file per Sheet tab
 scripts/                Screenshot and check script; CSV export of the seed data
 wrangler.jsonc          Worker config: assets with SPA fallback, /api/* goes to the Worker first
@@ -98,7 +99,40 @@ You need a Google account (ideally the firm's Google Workspace), a Google Sheet 
 
 **Protect it before real data goes in.** In Google mode, anyone with the link can read and change the Sheet through the app. Put the Worker behind **Cloudflare Access** (Zero Trust > Access > Applications > add the Worker's hostname, allow the owner's and staff emails) before switching Google mode on for a real firm.
 
-**Good to know.** Changes made straight in the Sheet or Calendar show in the app on the next reload. If two people change the same job at once, the later save wins. A Workers Paid plan is not needed for a demo, but check Cloudflare's current plan limits before using it for a paying client.
+**Good to know.** Changes made straight in the Sheet show in the app within about a minute, and on the calendars within about 5 minutes (see below). If two people change the same job at once, the later save wins. A Workers Paid plan is not needed for a demo, but check Cloudflare's current plan limits before using it for a paying client.
+
+## Sheet-first design and the calendar sync
+
+The Google Sheet is the **source of truth**. In a real client setup the AI agent on WhatsApp (or email) writes new bookings, changes, cancellations and leave straight into the Sheet, and the business can work with just WhatsApp, Google Sheets and the calendars. The dashboard is an optional add-on for seeing and editing the same Sheet.
+
+Because of that, calendar events cannot rely on someone saving through the dashboard. A **sync** in the Worker (`worker/sync.ts`) reads the Jobs, Technicians, Clients and Leave tabs and brings each technician's Google Calendar in line with the Sheet:
+
+- **Create.** A job row with a date, start time and technician, and no event yet, gets an event on that technician's calendar. The event ID is written back to `calendar_event_id`.
+- **Move or update.** If the date, time, duration, technician, customer, service, status or notes changed, the event is moved or patched.
+- **Cancel or remove.** If the status is `Cancelled`, or the job no longer has a date, start time and technician, its event is deleted. If a row was deleted from the Sheet, its app-created event (marked with the private `jobId` property) is deleted too. Events without that property, such as personal appointments, are never touched.
+- **Leave.** Active Leave rows get their all-day Leave, MC or Off event (marked with `leaveId`); cancelled or deleted Leave rows lose it.
+- **Matching.** A job is matched to its event by `jobId`, even when `calendar_event_id` is blank, so running the sync twice never creates duplicates. Duplicate events for the same job are removed.
+- **Old jobs.** Jobs and leave that ended more than 30 days ago are left alone.
+- **Efficient.** One read of the Sheet, one listing per technician calendar, and one batched write of `calendar_event_id` values back to the Sheet. Each run logs a short summary of counts only, with no customer details.
+
+**When it runs**
+
+- **Every 5 minutes**, on a Cloudflare Workers Cron Trigger (`*/5 * * * *`), only when Google mode is configured. So a change written straight into the Sheet reaches the calendar within about 5 minutes.
+- **On demand**, with `POST /api/sync`, or the **Sync now** button in the dashboard sidebar. The endpoint is behind the same Cloudflare Access protection as the rest of the app.
+
+The cron trigger is set only on the live Worker, through the `live` environment in `wrangler.jsonc`. The Vite build writes its own deploy config and drops environments, so after deploying the live Worker, set the schedule with the API if it is missing:
+
+```bash
+npm run build
+npx wrangler deploy --name island-aircon-live          # keeps the live Worker's secrets
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/island-aircon-live/schedules"   -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "content-type: application/json"   -d '[{"cron":"*/5 * * * *"}]'
+```
+
+The public demo Worker has no cron trigger, and even if one were added the scheduled sync does nothing while Google mode is off.
+
+**Dashboard refresh.** In Google mode, while the tab is visible, the dashboard reloads the Sheet about every 60 seconds and shows **Last synced** in the sidebar. It skips a refresh while a save is in flight, while you are typing in a field, or while an add or leave form is open, so an open drawer or an edit in progress is not disturbed. It also refreshes when you come back to the tab.
+
+**Writing the Sheet from an agent.** Give each new job a unique `job_id`, fill `client_id`, `date` (`YYYY-MM-DD`), `start` (`HH:MM`), `duration_mins` and `technician_id`, and leave `calendar_event_id` empty. To cancel, set `status` to `Cancelled` rather than deleting the row (either works). Do not edit `calendar_event_id` by hand.
 
 ## Deploy to Cloudflare
 

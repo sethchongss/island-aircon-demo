@@ -56,6 +56,11 @@ interface StoreValue {
   addPhoto(jobId: string, dataUrl: string): void;
   removePhoto(jobId: string, index: number): void;
   resetDemo(): Promise<void>;
+  /** Google mode: when the data was last loaded from the Sheet. */
+  lastSynced?: Date;
+  /** Google mode: runs the Sheet-to-Calendar sync now, then reloads. */
+  syncNow(): Promise<void>;
+  syncing: boolean;
   toasts: Toast[];
   toast(text: string): void;
   dismissToast(id: number): void;
@@ -89,6 +94,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   snapRef.current = snap;
   const [local, setLocal] = useState<LocalState>(() => seedLocal("demo"));
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [lastSynced, setLastSynced] = useState<Date>();
+  const [syncing, setSyncing] = useState(false);
+  const modeRef = useRef<"demo" | "google">("demo");
+  const pendingSaves = useRef(0);
 
   // Start up: pick the adapter, load data and local state.
   useEffect(() => {
@@ -108,6 +117,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         if (!alive) return;
         setMode(m);
+        modeRef.current = m;
+        if (m === "google") setLastSynced(new Date());
         setSnap(data);
         setLocal(loc);
       } catch (e) {
@@ -137,12 +148,69 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
   const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
+  /**
+   * Google mode: reload from the Sheet. Skipped while a save is in flight or while the user is
+   * typing or has a form open, so an open drawer or an edit in progress is not disturbed.
+   */
+  const refresh = useCallback(async (force = false) => {
+    if (modeRef.current !== "google") return;
+    if (!force) {
+      if (document.visibilityState !== "visible") return;
+      if (pendingSaves.current > 0) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.matches("input, textarea, select") || el.isContentEditable)) return;
+      // Add client / add job / leave forms are centred modals; drawers are side panels and stay open.
+      if (document.querySelector('[role="dialog"].max-w-lg')) return;
+    }
+    try {
+      const data = await adapterRef.current.load();
+      if (pendingSaves.current > 0 && !force) return;
+      commitSnap(data);
+      setLastSynced(new Date());
+    } catch {
+      /* keep showing the last data; the next refresh tries again */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ready || mode !== "google") return;
+    const id = window.setInterval(() => void refresh(), 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ready, mode, refresh]);
+
+  const syncNow = useCallback(async () => {
+    if (modeRef.current !== "google") return;
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/sync", { method: "POST" });
+      if (!res.ok) throw new Error(String(res.status));
+      await refresh(true);
+      toast("Calendars synced with the Sheet.");
+    } catch (e) {
+      toast("Sync failed: " + String(e).slice(0, 100));
+    } finally {
+      setSyncing(false);
+    }
+  }, [refresh, toast]);
+
+
   const log = useCallback((text: string) => {
     setLocal((l) => ({ ...l, activity: [{ id: crypto.randomUUID(), at: nowISO(), text }, ...l.activity].slice(0, 40) }));
   }, []);
 
   const run = useCallback(
     (p: Promise<unknown>) => {
+      pendingSaves.current++;
+      p.finally(() => {
+        pendingSaves.current--;
+      });
       p.catch((e) => toast(`Could not save: ${String(e).slice(0, 120)}`));
     },
     [toast],
@@ -362,6 +430,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     addPhoto,
     removePhoto,
     resetDemo,
+    lastSynced,
+    syncNow,
+    syncing,
     toasts,
     toast,
     dismissToast,

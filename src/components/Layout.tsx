@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Inbox, LayoutDashboard, Menu, Plus, Receipt, RotateCcw, Smartphone, Table2, Users, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Inbox, LayoutDashboard, Menu, Plus, Receipt, RefreshCw, RotateCcw, Smartphone, Table2, Users, X } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useStore } from "../data/store";
@@ -91,9 +91,18 @@ function ModeBox() {
           )}
         </>
       ) : (
-        <div className="flex items-center gap-1.5 font-medium text-stone-800">
-          <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden /> Live: Google Sheets and Calendar
-        </div>
+        <>
+          <div className="flex items-center gap-1.5 font-medium text-stone-800">
+            <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden /> Live: Google Sheets and Calendar
+          </div>
+          <p className="mt-1">The Sheet is the master record. Calendars follow it within about 5 minutes.</p>
+          <p className="mt-1 num" aria-live="polite">
+            Last synced: {s.lastSynced ? s.lastSynced.toLocaleTimeString("en-SG", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Singapore" }) : "not yet"}
+          </p>
+          <Button size="sm" className="mt-2 w-full" onClick={() => void s.syncNow()} disabled={s.syncing}>
+            <RefreshCw className={"size-3.5 " + (s.syncing ? "animate-spin" : "")} aria-hidden /> {s.syncing ? "Syncing…" : "Sync now"}
+          </Button>
+        </>
       )}
     </div>
   );
