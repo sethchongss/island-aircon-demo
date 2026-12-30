@@ -141,6 +141,11 @@ export class FakeGoogle {
       }
       return this.json({ replies: [{}] });
     }
+    if (path === "/values:batchUpdate" && method === "POST") {
+      const data = (body as { data?: { range: string; values: Cell[][] }[] }).data ?? [];
+      for (const d of data) this.writeRange(d.range, d.values, false);
+      return this.json({ totalUpdatedCells: data.length });
+    }
     if (path === "/values:batchGet" && method === "GET") {
       const ranges = url.searchParams.getAll("ranges");
       return this.json({ valueRanges: ranges.map((r) => ({ range: r, values: this.readRange(r) })) });
@@ -205,7 +210,10 @@ export class FakeGoogle {
         const day = (e: FakeEvent, which: "start" | "end") => e[which]?.date ?? e[which]?.dateTime?.slice(0, 10) ?? "";
         items = items.filter((e) => (!timeMax || day(e, "start") <= timeMax.slice(0, 10)) && (!timeMin || (e.end?.date ? e.end.date > timeMin.slice(0, 10) : day(e, "end") >= timeMin.slice(0, 10))));
       }
-      return this.json({ items });
+      // Like Google, return times with a UTC offset.
+      const withOffset = (t?: { dateTime?: string; date?: string; timeZone?: string }) =>
+        t?.dateTime && !/(Z|[+-]\d{2}:\d{2})$/.test(t.dateTime) ? { ...t, dateTime: t.dateTime + "+08:00" } : t;
+      return this.json({ items: items.map((e) => ({ ...e, start: withOffset(e.start), end: withOffset(e.end) })) });
     }
     if (!eventId && method === "POST") {
       return this.json(this.addEvent(cal, body as FakeEvent));

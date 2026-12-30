@@ -8,7 +8,15 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // The cron sync is only for the live copy (island-aircon-live). the Vite build drops environments, so set the schedule with the API (see README)
+  // The public demo (top level, island-aircon-demo) has no cron trigger.
+  "env": {
+    "live": {
+      "name": "island-aircon-live",
+      "triggers": { "crons": ["*/5 * * * *"] }
+    }
+  }
   // Google mode is off until GOOGLE_SHEET_ID and the service-account key are set as secrets.
   // See README.md, "Switching on Google mode".
 }

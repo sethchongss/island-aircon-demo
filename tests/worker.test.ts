@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import app from "../worker/index";
+import worker from "../worker/index";
+const app = { request: (path: string, init: RequestInit, env: unknown) => worker.fetch(new Request("http://localhost" + path, init), env as never) };
 import { TABS } from "../worker/google";
 import { FakeGoogle } from "./fakeGoogle";
 
